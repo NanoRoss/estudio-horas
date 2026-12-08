@@ -18,6 +18,18 @@
 export const DATA_KEY = "estudio-horas.v1";
 export const SESSION_KEY = "estudio-horas.sesion.v1";
 
+export const DEPARTMENTS = [
+  { id: "s_lab", name: "Laboral", order: 1 },
+  { id: "s_imp", name: "Impuestos", order: 2 },
+  { id: "s_soc", name: "Sociedades", order: 3 },
+  { id: "s_aud", name: "Auditoría", order: 4 },
+];
+
+const LEGACY_SECTOR = {
+  s_sue: "s_lab",
+  s_con: "s_aud",
+};
+
 export const TASK_KINDS = {
   normal: {
     label: "Facturable",
@@ -275,24 +287,34 @@ function decemberAllocations() {
 }
 
 const BILLING_NOVEMBER = {
-  cl_panaderia: 900000,
-  cl_transportes: 1500000,
-  cl_clinica: 2200000,
-  cl_agro: 1800000,
-  cl_beltran: 700000,
-  cl_indu: 420000,
-  cl_metal: 3500000,
-  cl_farmacia: 400000,
-  cl_constructora: 960000,
+  cl_panaderia: { s_lab: 400000, s_imp: 420000, s_soc: 40000, s_aud: 40000 },
+  cl_transportes: { s_lab: 200000, s_imp: 850000, s_aud: 450000 },
+  cl_clinica: { s_lab: 500000, s_imp: 900000, s_soc: 100000, s_aud: 700000 },
+  cl_agro: { s_lab: 450000, s_imp: 550000, s_soc: 530000, s_aud: 270000 },
+  cl_beltran: { s_soc: 620000, s_aud: 80000 },
+  cl_indu: { s_lab: 250000, s_imp: 100000, s_aud: 70000 },
+  cl_metal: { s_lab: 600000, s_imp: 420000, s_soc: 480000, s_aud: 2000000 },
+  cl_farmacia: { s_lab: 220000, s_imp: 90000, s_aud: 90000 },
+  cl_constructora: { s_lab: 200000, s_imp: 480000, s_aud: 280000 },
 };
 
-function billingRows(year, month, amounts) {
-  return Object.entries(amounts).map(([clientId, amount]) => ({
-    clientId,
-    year,
-    month,
-    amount,
-  }));
+function billingRows(year, month, byClient) {
+  const rows = [];
+  for (const [clientId, amounts] of Object.entries(byClient)) {
+    for (const [sectorId, amount] of Object.entries(amounts)) {
+      if (amount > 0) rows.push({ clientId, year, month, sectorId, amount });
+    }
+  }
+  return rows;
+}
+
+export function splitLegacyBilling(amount) {
+  const cents = Math.round(Number(amount) * 100);
+  const base = Math.floor(cents / DEPARTMENTS.length);
+  return DEPARTMENTS.map((_, index) => {
+    if (index < DEPARTMENTS.length - 1) return base / 100;
+    return (cents - base * (DEPARTMENTS.length - 1)) / 100;
+  });
 }
 
 export function exampleDataset() {
@@ -328,23 +350,23 @@ export function exampleDataset() {
     { id: "cl_andina", name: "Distribuidora Andina SA", cuit: "30-69887766-4", active: true },
   ];
   const sectors = [
-    { id: "s_imp", name: "Impuestos", order: 1, system: false },
-    { id: "s_con", name: "Contabilidad", order: 2, system: false },
-    { id: "s_sue", name: "Sueldos", order: 3, system: false },
-    { id: "s_soc", name: "Societario", order: 4, system: false },
-    { id: "s_cod", name: "Códigos especiales", order: 5, system: true },
+    { id: "s_lab", name: "Laboral", order: 1, department: true, system: false },
+    { id: "s_imp", name: "Impuestos", order: 2, department: true, system: false },
+    { id: "s_soc", name: "Sociedades", order: 3, department: true, system: false },
+    { id: "s_aud", name: "Auditoría", order: 4, department: true, system: false },
+    { id: "s_cod", name: "Códigos especiales", order: 5, department: false, system: true },
   ];
   const tasks = [
+    { id: "t_haberes", name: "Liquidación de haberes", sectorId: "s_lab", kind: "normal", system: false },
+    { id: "t_cargas", name: "Cargas sociales", sectorId: "s_lab", kind: "normal", system: false },
     { id: "t_iva", name: "Liquidación de IVA", sectorId: "s_imp", kind: "normal", system: false },
     { id: "t_iibb", name: "Ingresos brutos", sectorId: "s_imp", kind: "normal", system: false },
     { id: "t_ganancias", name: "Ganancias y bienes personales", sectorId: "s_imp", kind: "normal", system: false },
-    { id: "t_reg", name: "Registraciones y conciliaciones", sectorId: "s_con", kind: "normal", system: false },
-    { id: "t_eeff", name: "Estados contables", sectorId: "s_con", kind: "normal", system: false },
-    { id: "t_cierre", name: "Cierre mensual", sectorId: "s_con", kind: "normal", system: false },
-    { id: "t_haberes", name: "Liquidación de haberes", sectorId: "s_sue", kind: "normal", system: false },
-    { id: "t_cargas", name: "Cargas sociales", sectorId: "s_sue", kind: "normal", system: false },
     { id: "t_actas", name: "Actas y libros societarios", sectorId: "s_soc", kind: "normal", system: false },
     { id: "t_igj", name: "Inscripciones y trámites", sectorId: "s_soc", kind: "normal", system: false },
+    { id: "t_reg", name: "Registraciones y conciliaciones", sectorId: "s_aud", kind: "normal", system: false },
+    { id: "t_eeff", name: "Estados contables", sectorId: "s_aud", kind: "normal", system: false },
+    { id: "t_cierre", name: "Cierre mensual", sectorId: "s_aud", kind: "normal", system: false },
     { id: "t_admin", name: "Tareas administrativas", sectorId: "s_cod", kind: "no_facturable", system: true },
     { id: "t_reunion", name: "Reuniones internas", sectorId: "s_cod", kind: "no_facturable", system: true },
     { id: "t_capa", name: "Capacitación", sectorId: "s_cod", kind: "no_facturable", system: true },
@@ -444,13 +466,32 @@ function normalizeClient(input) {
   };
 }
 
-function normalizeSector(input, index) {
-  return {
-    id: requireText(input.id, "Falta el identificador de un sector."),
-    name: requireText(input.name, "Todo sector necesita un nombre."),
-    order: Number.isFinite(Number(input.order)) ? Number(input.order) : index + 1,
-    system: Boolean(input.system),
-  };
+function canonicalSectors(inputSectors) {
+  const byId = new Map((inputSectors || []).map((sector) => [sector.id, sector]));
+  const departments = DEPARTMENTS.map((department) => ({
+    id: department.id,
+    name: String(byId.get(department.id)?.name || department.name).trim() || department.name,
+    order: department.order,
+    department: true,
+    system: false,
+  }));
+  return [
+    ...departments,
+    {
+      id: "s_cod",
+      name: String(byId.get("s_cod")?.name || "Códigos especiales").trim() || "Códigos especiales",
+      order: 5,
+      department: false,
+      system: true,
+    },
+  ];
+}
+
+function remapTaskSector(task) {
+  if (task.kind !== "normal") return "s_cod";
+  const sectorId = LEGACY_SECTOR[task.sectorId] || task.sectorId;
+  if (DEPARTMENTS.some((department) => department.id === sectorId)) return sectorId;
+  return "s_aud";
 }
 
 function normalizeTask(input) {
@@ -498,8 +539,47 @@ function normalizeBilling(input) {
     clientId: requireText(input.clientId, "Hay una facturación sin cliente."),
     year,
     month,
+    sectorId: input.sectorId ? String(input.sectorId) : null,
     amount: Math.round(amount * 100) / 100,
   };
+}
+
+function migrateBilling(rows) {
+  const departmental = [];
+  const legacy = [];
+  for (const row of rows) {
+    const mapped = row.sectorId ? LEGACY_SECTOR[row.sectorId] || row.sectorId : null;
+    if (mapped && DEPARTMENTS.some((department) => department.id === mapped)) {
+      departmental.push({ ...row, sectorId: mapped });
+    } else {
+      legacy.push(row);
+    }
+  }
+  const covered = new Set(departmental.map((row) => `${row.clientId}|${row.year}|${row.month}`));
+  for (const row of legacy) {
+    const key = `${row.clientId}|${row.year}|${row.month}`;
+    if (covered.has(key)) continue;
+    splitLegacyBilling(row.amount).forEach((amount, index) => {
+      if (amount > 0) {
+        departmental.push({
+          clientId: row.clientId,
+          year: row.year,
+          month: row.month,
+          sectorId: DEPARTMENTS[index].id,
+          amount,
+        });
+      }
+    });
+    covered.add(key);
+  }
+  const merged = new Map();
+  for (const row of departmental) {
+    const key = `${row.clientId}|${row.year}|${row.month}|${row.sectorId}`;
+    const current = merged.get(key);
+    if (current) current.amount = Math.round((current.amount + row.amount) * 100) / 100;
+    else merged.set(key, { ...row });
+  }
+  return [...merged.values()].filter((row) => row.amount > 0);
 }
 
 export function normalizeDataset(input) {
@@ -519,8 +599,11 @@ export function normalizeDataset(input) {
   }
 
   const clients = (input.clients || []).map(normalizeClient);
-  const sectors = (input.sectors || []).map(normalizeSector);
-  const tasks = (input.tasks || []).map(normalizeTask);
+  const sectors = canonicalSectors(input.sectors);
+  const tasks = (input.tasks || []).map(normalizeTask).map((task) => ({
+    ...task,
+    sectorId: remapTaskSector(task),
+  }));
   const clientIds = new Set(clients.map((client) => client.id));
   const sectorIds = new Set(sectors.map((sector) => sector.id));
   const taskIds = new Set(tasks.map((task) => task.id));
@@ -557,7 +640,7 @@ export function normalizeDataset(input) {
     }
   }
 
-  const billing = (input.billing || []).map(normalizeBilling).filter((row) => row.amount > 0);
+  const billing = migrateBilling((input.billing || []).map(normalizeBilling).filter((row) => row.amount > 0));
   for (const row of billing) {
     if (!clientIds.has(row.clientId)) throw new Error("Hay facturación de un cliente que no existe.");
   }
@@ -618,7 +701,9 @@ function entryValuation(entry, people, categories, tasks, sectors) {
     categoryOrder: category?.order || 0,
     rate,
     taskName: task?.name || "Tarea",
-    sectorName: sector?.name || "",
+    sectorId: sector?.department ? sector.id : "",
+    sectorName: sector?.department ? sector.name : "",
+    sectorOrder: sector?.department ? sector.order : 0,
     kind: task?.kind || "normal",
     inControl: task ? TASK_KINDS[task.kind].inControl : false,
     hours: entry.minutes / 60,
@@ -668,17 +753,10 @@ function sumMinutes(rows) {
   return rows.reduce((total, row) => total + row.minutes, 0);
 }
 
-function billedAmount(state, clientId, year, month) {
-  const row = state.billing.find(
-    (item) => item.clientId === clientId && item.year === year && item.month === month,
-  );
-  return row ? row.amount : 0;
-}
-
-function hasBilling(state, clientId, year, month) {
-  return state.billing.some(
-    (item) => item.clientId === clientId && item.year === year && item.month === month && item.amount > 0,
-  );
+function billedAmount(state, clientId, year, month, sectorId) {
+  return state.billing
+    .filter((item) => item.clientId === clientId && item.year === year && item.month === month && (!sectorId || item.sectorId === sectorId))
+    .reduce((total, item) => total + item.amount, 0);
 }
 
 function monthEntries(state, year, month) {
@@ -700,9 +778,35 @@ export function buildClientReport(state, clientId, year, month) {
   const inControl = valued.filter((row) => row.inControl);
   const especiales = valued.filter((row) => row.kind === "trabajos_especiales");
   const reintegros = valued.filter((row) => row.kind === "reintegros");
+  const byDepartment = DEPARTMENTS.map((department) => {
+    const sector = state.sectors.find((item) => item.id === department.id);
+    const rows = inControl.filter((row) => row.sectorId === department.id);
+    const billed = billedAmount(state, clientId, year, month, department.id);
+    const consumed = sumAmount(rows);
+    const minutes = sumMinutes(rows);
+    const hasBilling = billed > 0;
+    const status = trafficStatus(consumed, hasBilling ? billed : 0, state.settings);
+    const meta = statusMeta(status, hasBilling ? billed : 0);
+    return {
+      sectorId: department.id,
+      name: sector?.name || department.name,
+      order: department.order,
+      billed: hasBilling ? billed : 0,
+      hasBilling,
+      minutes,
+      hours: minutes / 60,
+      consumed,
+      difference: hasBilling ? billed - consumed : null,
+      pct: hasBilling ? (consumed / billed) * 100 : null,
+      status,
+      statusLabel: meta.label,
+      statusReason: meta.reason,
+      byCategory: groupByCategory(rows),
+    };
+  });
   const consumed = sumAmount(inControl);
-  const billed = billedAmount(state, clientId, year, month);
-  const billingLoaded = hasBilling(state, clientId, year, month);
+  const billed = byDepartment.reduce((total, department) => total + department.billed, 0);
+  const billingLoaded = byDepartment.some((department) => department.hasBilling);
   const status = trafficStatus(consumed, billingLoaded ? billed : 0, state.settings);
   const meta = statusMeta(status, billingLoaded ? billed : 0);
   const excludedAmount = sumAmount(especiales) + sumAmount(reintegros);
@@ -720,6 +824,7 @@ export function buildClientReport(state, clientId, year, month) {
     status,
     statusLabel: meta.label,
     statusReason: meta.reason,
+    byDepartment,
     byCategory: groupByCategory(inControl),
     controlMinutes: sumMinutes(inControl),
     rows: inControl.sort(compareRows),
@@ -930,40 +1035,48 @@ export function createStore(backend) {
       memory.clients = memory.clients.filter((client) => client.id !== id);
       persistData();
     },
-    setBilling(clientId, year, month, amount) {
+    setDepartmentBilling(clientId, year, month, amounts) {
       if (!memory.clients.some((client) => client.id === clientId)) {
         throw new Error("No se encontró el cliente.");
       }
       const yearNum = Number(year);
       const monthNum = Number(month);
+      if (!Number.isInteger(yearNum) || !Number.isInteger(monthNum) || monthNum < 1 || monthNum > 12) {
+        throw new Error("El mes de facturación no es válido.");
+      }
+      const next = [];
+      for (const department of DEPARTMENTS) {
+        const raw = amounts?.[department.id];
+        if (raw === null || raw === undefined || raw === "") continue;
+        const row = normalizeBilling({
+          clientId,
+          year: yearNum,
+          month: monthNum,
+          sectorId: department.id,
+          amount: raw,
+        });
+        if (row.amount > 0) next.push(row);
+      }
       memory.billing = memory.billing.filter(
         (row) => !(row.clientId === clientId && row.year === yearNum && row.month === monthNum),
       );
-      if (amount !== null && amount !== "" && amount !== undefined) {
-        const [row] = [normalizeBilling({ clientId, year: yearNum, month: monthNum, amount })];
-        if (row.amount > 0) memory.billing.push(row);
-      }
+      memory.billing.push(...next);
       persistData();
     },
     saveSector(input) {
-      const name = requireText(input.name, "El sector necesita un nombre.");
-      if (input.id) {
-        const sector = memory.sectors.find((item) => item.id === input.id);
-        if (!sector) throw new Error("No se encontró el sector.");
-        if (sector.system) throw new Error("Ese sector agrupa los códigos especiales y no se renombra desde acá.");
-        sector.name = name;
-      } else {
-        const order = Math.max(0, ...memory.sectors.map((sector) => sector.order)) + 1;
-        memory.sectors.push({ id: uid("s_"), name, order, system: false });
+      const name = requireText(input.name, "El departamento necesita un nombre.");
+      const sector = memory.sectors.find((item) => item.id === input.id);
+      if (!sector?.department) {
+        throw new Error("Los departamentos del estudio son cuatro y no se agregan otros.");
       }
+      sector.name = name;
       persistData();
     },
     deleteSector(id) {
       const sector = memory.sectors.find((item) => item.id === id);
       if (!sector) return;
-      if (sector.system) throw new Error("No se puede borrar el sector de códigos especiales.");
-      if (memory.tasks.some((task) => task.sectorId === id)) {
-        throw new Error("El sector todavía tiene tareas.");
+      if (sector.department || sector.system) {
+        throw new Error("Ese departamento forma parte del estudio y no se elimina.");
       }
       memory.sectors = memory.sectors.filter((item) => item.id !== id);
       persistData();
@@ -972,9 +1085,11 @@ export function createStore(backend) {
       const name = requireText(input.name, "La tarea necesita un nombre.");
       const kind = String(input.kind || "normal");
       if (!TASK_KINDS[kind]) throw new Error("Elegí un tipo de tarea válido.");
-      const sectorId = kind === "normal" ? requireText(input.sectorId, "Elegí el sector.") : input.sectorId || "s_cod";
-      if (!memory.sectors.some((sector) => sector.id === sectorId)) {
-        throw new Error("No se encontró el sector.");
+      const sectorId = kind === "normal" ? requireText(input.sectorId, "Elegí el departamento.") : "s_cod";
+      const sector = memory.sectors.find((item) => item.id === sectorId);
+      if (!sector) throw new Error("No se encontró el departamento.");
+      if (kind === "normal" && !sector.department) {
+        throw new Error("La tarea facturable tiene que pertenecer a un departamento.");
       }
       if (input.id) {
         const task = memory.tasks.find((item) => item.id === input.id);

@@ -18,18 +18,20 @@ Los datos viven en el navegador (localStorage). No hay usuarios reales: un selec
 
 ## Pantallas
 
-- **Tablero de comando.** Cada cliente en verde, amarillo o rojo según el consumo del mes contra lo facturado.
+- **Tablero de comando.** Cada cliente en verde, amarillo o rojo según el total del mes. Cuatro puntitos muestran Laboral, Impuestos, Sociedades y Auditoría; se pueden abrir para ver el detalle.
 - **Carga de horas.** Fecha, persona, cliente, tarea y duración de a 15 minutos.
-- **Reporte mensual.** Facturado, consumido, diferencia y porcentaje, con el desglose horas de cada categoría × valor hora de esa categoría.
+- **Reporte mensual.** Por departamento: facturado, horas, consumido (horas × valor hora de la categoría), diferencia, porcentaje y semáforo, más la fila de total. Abajo queda el corte por categoría y, aparte, trabajos especiales y reintegros.
 - **Categorías y valor hora.** La tarifa se edita acá, por categoría.
-- **Personal, clientes, sectores y tareas.**
+- **Personal, clientes, departamentos y tareas.**
 - **Datos.** Exportar e importar JSON, exportar CSV y volver al ejemplo.
 
 ## Reglas de negocio
 
 El valor hora pertenece a la categoría, no a la persona. Las categorías son Junior, Semi Senior, Senior, Gerente y Socio. Cada persona elige una y hereda la tarifa vigente. En Personal no hay un campo de tarifa: la columna «Valor hora heredado» solo muestra el de la categoría.
 
-El consumo de un cliente es la suma de las horas facturables por el valor hora de la categoría de quien las trabajó. No entran en esa cuenta:
+Los departamentos son cuatro y no se agregan otros: **Laboral, Impuestos, Sociedades y Auditoría**. La facturación del mes se carga en cada uno. El total del cliente es la suma. El consumo de un departamento es la suma de sus horas facturables por el valor hora de la categoría de quien las trabajó. El semáforo del cliente y el de cada departamento usan los mismos umbrales.
+
+No entran en esa cuenta:
 
 - **No facturable.** Tareas administrativas, sin cliente.
 - **Trabajos especiales** y **reintegros.** Se imputan a un cliente porque se facturan aparte, y quedan fuera del control general.
@@ -52,6 +54,8 @@ En **Datos** se puede exportar el JSON completo, importar otro y bajar las horas
 
 Si un JSON importado trae un valor hora pegado a una persona, se ignora.
 
+Si una facturación no indica departamento (el formato anterior, un solo importe por mes), se reparte en cuatro partes iguales entre Laboral, Impuestos, Sociedades y Auditoría. Los centavos que sobran quedan en Auditoría, así el total no cambia. Si ese mes ya trae importes por departamento, el importe suelto no se suma de nuevo. Las tareas que estaban en Sueldos pasan a Laboral y las de Contabilidad, a Auditoría.
+
 ## Plan de migración
 
 Hoy la aplicación es de una sola persona frente a una sola computadora: el navegador es la base de datos. El paso siguiente es una aplicación de escritorio multiusuario, con servidor y actualización en vivo, como pidió el estudio.
@@ -60,8 +64,8 @@ La puerta de entrada ya está aislada en `js/storage.js`. Las pantallas no leen 
 
 Ese módulo puede reemplazarse por un cliente HTTP que respete el mismo contrato:
 
-- `getState()` / `exportData()` devuelven el documento versión 1: categorías (con `rate`), personas (sin tarifa: `id`, `name`, `categoryId`, `admin`, `active`), clientes, sectores, tareas, facturación mensual, imputaciones y umbrales.
-- Las escrituras son `saveCategory`, `savePerson`, `saveClient`, `setBilling`, `saveSector`, `saveTask`, `saveEntry` y `deleteEntry`.
+- `getState()` / `exportData()` devuelven el documento versión 1: categorías (con `rate`), personas (sin tarifa: `id`, `name`, `categoryId`, `admin`, `active`), clientes, los cuatro departamentos, tareas, facturación mensual por departamento (`sectorId` + `amount`), imputaciones y umbrales.
+- Las escrituras son `saveCategory`, `savePerson`, `saveClient`, `setDepartmentBilling`, `saveSector` (solo renombra un departamento), `saveTask`, `saveEntry` y `deleteEntry`.
 - `savePerson` rechaza cualquier campo de tarifa. `saveEntry` exige minutos múltiplos de 15 y separa los códigos especiales.
 - La sesión (`getSession` / `setSession`) es solo «quién está cargando» y el mes de trabajo. No forma parte del respaldo.
 

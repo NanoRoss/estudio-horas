@@ -38,7 +38,7 @@ const NAV = [
       { id: "categorias", label: "Categorías y valor hora", admin: true, emphasis: true },
       { id: "personal", label: "Personal", admin: true },
       { id: "clientes", label: "Clientes", admin: true },
-      { id: "tareas", label: "Sectores y tareas", admin: true },
+      { id: "tareas", label: "Departamentos y tareas", admin: true },
       { id: "datos", label: "Datos", admin: true },
     ],
   },
@@ -52,6 +52,7 @@ const ui = {
   personFilter: "all",
   clientId: null,
   billingYear: null,
+  openDepts: {},
 };
 
 function escapeHtml(value) {
@@ -136,7 +137,7 @@ function shortNav(id) {
     categorias: "Valor hora",
     personal: "Personal",
     clientes: "Clientes",
-    tareas: "Tareas",
+    tareas: "Depto",
     datos: "Datos",
   }[id] || id;
 }
@@ -365,24 +366,47 @@ function page(data, session, person, route) {
   return renderTablero(data, session);
 }
 
+function deptDots(report) {
+  return `<span class="dept-dots">${report.byDepartment.map((department) => {
+    const title = department.status === "empty"
+      ? `${department.name}: sin movimiento`
+      : `${department.name}: ${department.statusLabel}${department.hasBilling ? ` · ${formatPct(department.pct)}` : ""}`;
+    return `<span class="dot ${department.status}" title="${escapeHtml(title)}">${escapeHtml(department.name.slice(0, 1))}</span>`;
+  }).join("")}</span>`;
+}
+
+function deptCards(report) {
+  return `<div class="dept-grid">${report.byDepartment.map((department) => `<article class="mini-dept status-${department.status}">
+      <strong>${escapeHtml(department.name)}</strong>
+      <span>${department.hasBilling ? `Facturado ${formatARS(department.billed)}` : "Sin facturar"}</span>
+      <span>${formatHours(department.minutes)} · ${formatARS(department.consumed)}</span>
+      <em class="pill ${department.status}">${escapeHtml(department.statusLabel)}</em>
+    </article>`).join("")}</div>`;
+}
+
 function renderTablero(data, session) {
   const board = buildDashboard(data, session.year, session.month);
   const rows = board.rows.map((report) => {
     const pct = report.hasBilling ? formatPct(report.pct) : "—";
     const extra = report.statusReason === "sin_facturacion" ? `<small>Sin facturación</small>` : "";
     const difference = report.hasBilling ? formatARS(report.difference) : "—";
+    const open = Boolean(ui.openDepts[report.client.id]);
     return `<tr class="status-${report.status}" data-status="${report.status}">
       <td class="client-name"><a href="#/reporte/${encodeURIComponent(report.client.id)}">${escapeHtml(report.client.name)}</a></td>
       <td class="num">${report.hasBilling ? formatARS(report.billed) : "—"}</td>
       <td class="num">${formatARS(report.consumed)}</td>
       <td class="num">${difference}</td>
       <td class="num">${pct}${extra}</td>
-      <td><span class="pill ${report.status}">${escapeHtml(report.statusLabel)}</span></td>
-    </tr>`;
+      <td class="estado-cell">
+        <span class="pill ${report.status}">${escapeHtml(report.statusLabel)}</span>
+        <button type="button" class="dept-toggle" data-action="toggle-depts" data-id="${escapeHtml(report.client.id)}" aria-expanded="${open ? "true" : "false"}" aria-label="Ver departamentos de ${escapeHtml(report.client.name)}">${deptDots(report)}</button>
+      </td>
+    </tr>
+    <tr class="dept-detail ${open ? "is-open" : ""}"><td colspan="6">${deptCards(report)}</td></tr>`;
   }).join("");
-  const cards = board.rows.map((report) => `<a class="client-card status-${report.status}" href="#/reporte/${encodeURIComponent(report.client.id)}">
+  const cards = board.rows.map((report) => `<article class="client-card status-${report.status}">
       <div class="card-top">
-        <h2>${escapeHtml(report.client.name)}</h2>
+        <h2><a href="#/reporte/${encodeURIComponent(report.client.id)}">${escapeHtml(report.client.name)}</a></h2>
         <span class="pill ${report.status}">${escapeHtml(report.statusLabel)}</span>
       </div>
       <p>${report.hasBilling ? formatPct(report.pct) + " de lo facturado" : "Sin facturación cargada"}</p>
@@ -391,12 +415,17 @@ function renderTablero(data, session) {
         <div><dt>Consumido</dt><dd>${formatARS(report.consumed)}</dd></div>
         <div><dt>Diferencia</dt><dd>${report.hasBilling ? formatARS(report.difference) : "—"}</dd></div>
       </dl>
-    </a>`).join("");
+      ${deptDots(report)}
+      <details>
+        <summary>Ver departamentos</summary>
+        ${deptCards(report)}
+      </details>
+    </article>`).join("");
   return `<header class="page-head">
       <div>
         <p class="eyebrow">Seguimiento</p>
         <h1>Tablero de comando</h1>
-        <p class="lede">${escapeHtml(periodLabel(session.year, session.month))}. El consumo es la suma de horas facturables × el valor hora de la categoría. Trabajos especiales y reintegros no entran en esta cuenta.</p>
+        <p class="lede">${escapeHtml(periodLabel(session.year, session.month))}. El semáforo del cliente compara el total facturado —la suma de Laboral, Impuestos, Sociedades y Auditoría— con el consumo. Cada puntito es un departamento. Trabajos especiales y reintegros no entran.</p>
       </div>
       <div class="head-actions no-print">
         <button class="btn secondary" type="button" data-action="export-dashboard">Exportar CSV</button>
@@ -612,6 +641,11 @@ function renderReporte(data, session, route) {
     </section>
     ${report.statusReason === "sin_facturacion" ? `<p class="alert">No hay facturación cargada para este mes. El semáforo queda en exceso porque hay horas consumidas. <a href="#/clientes/${encodeURIComponent(clientId)}">Cargar facturación</a>.</p>` : ""}
     <section>
+      <h2>Por departamento</h2>
+      <p class="lede">Cada importe facturado se carga en su departamento. El consumo es la suma de horas de ese departamento × el valor hora de la categoría. El total del cliente es la suma de los cuatro.</p>
+      ${departmentTable(report)}
+    </section>
+    <section>
       <h2>Consumo por categoría</h2>
       <p class="lede">Cada importe es horas × el valor hora de esa categoría.</p>
       ${categoryTable(report.byCategory, {
@@ -641,6 +675,34 @@ function statusWord(status) {
   if (status === "yellow") return "al límite";
   if (status === "red") return "exceso";
   return "sin movimiento";
+}
+
+function departmentTable(report) {
+  const body = report.byDepartment.map((department) => `<tr class="status-${department.status}">
+      <td>
+        <strong>${escapeHtml(department.name)}</strong>
+        ${department.byCategory.map((group) => `<span class="who">${escapeHtml(group.name)} · ${formatHours(group.minutes)} × ${formatARS(group.rate)} = ${formatARS(group.amount)}</span>`).join("") || `<span class="who">Sin horas en el control</span>`}
+      </td>
+      <td class="num">${department.hasBilling ? formatARS(department.billed) : "—"}</td>
+      <td class="num">${formatHours(department.minutes)}</td>
+      <td class="num">${formatARS(department.consumed)}</td>
+      <td class="num">${department.hasBilling ? formatARS(department.difference) : "—"}</td>
+      <td class="num">${department.hasBilling ? formatPct(department.pct) : department.consumed > 0 ? "Sin facturación" : "—"}</td>
+      <td><span class="pill ${department.status}">${escapeHtml(department.statusLabel)}</span></td>
+    </tr>`).join("");
+  return `<div class="table-wrap"><table class="desk report-table dept-table" data-testid="dept-report">
+      <thead><tr><th>Departamento</th><th class="num">Facturado</th><th class="num">Horas</th><th class="num">Consumido</th><th class="num">Diferencia</th><th class="num">Consumo</th><th>Estado</th></tr></thead>
+      <tbody>${body}</tbody>
+      <tfoot><tr>
+        <td>Total</td>
+        <td class="num">${report.hasBilling ? formatARS(report.billed) : "—"}</td>
+        <td class="num">${formatHours(report.controlMinutes)}</td>
+        <td class="num">${formatARS(report.consumed)}</td>
+        <td class="num">${report.hasBilling ? formatARS(report.difference) : "—"}</td>
+        <td class="num">${report.hasBilling ? formatPct(report.pct) : "—"}</td>
+        <td><span class="pill ${report.status}">${escapeHtml(report.statusLabel)}</span></td>
+      </tr></tfoot>
+    </table></div>`;
 }
 
 function categoryTable(groups, total) {
@@ -675,10 +737,11 @@ function detailTable(rows, title) {
   if (!rows.length) return "";
   return `<h3>${escapeHtml(title)}</h3>
     <div class="table-wrap"><table class="desk detail-table">
-      <thead><tr><th>Fecha</th><th>Persona</th><th>Categoría</th><th class="num">Valor hora</th><th>Tarea</th><th class="num">Horas</th><th class="num">Importe</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Persona</th><th>Departamento</th><th>Categoría</th><th class="num">Valor hora</th><th>Tarea</th><th class="num">Horas</th><th class="num">Importe</th></tr></thead>
       <tbody>${rows.map((row) => `<tr>
         <td>${escapeHtml(formatShort(row.date))}</td>
         <td>${escapeHtml(row.personName)}</td>
+        <td>${escapeHtml(row.sectorName || "—")}</td>
         <td>${escapeHtml(row.categoryName)}</td>
         <td class="num">${formatARS(row.rate)}/h</td>
         <td>${escapeHtml(row.taskName)}${row.notes ? `<small>${escapeHtml(row.notes)}</small>` : ""}</td>
@@ -786,22 +849,30 @@ function renderClientes(data, session, route) {
   const selected = data.clients.find((client) => client.id === ui.clientId);
   const year = ui.billingYear || session.year;
   const list = [...data.clients].sort((a, b) => a.name.localeCompare(b.name, "es")).map((client) => `<a class="${client.id === ui.clientId ? "is-selected" : ""}" href="#/clientes/${encodeURIComponent(client.id)}">${escapeHtml(client.name)}${client.active ? "" : " · inactivo"}</a>`).join("");
+  const departments = departmentsOf(data);
   const months = selected ? Array.from({ length: 12 }, (_, index) => {
     const month = index + 1;
-    const billing = data.billing.find((row) => row.clientId === selected.id && row.year === year && row.month === month);
     const report = buildClientReport(data, selected.id, year, month);
     const current = session.year === year && session.month === month;
-    return `<label class="month-cell ${current ? "is-current" : ""}">
-      <span>${escapeHtml(MONTHS[index].slice(0, 3))}</span>
-      <input name="m${month}" inputmode="decimal" value="${billing ? escapeHtml(billing.amount) : ""}" placeholder="Sin cargar" aria-label="Facturación de ${MONTHS[index]} ${year}">
-      <small>${report.consumed ? `consumo ${formatARS(report.consumed)}` : "sin consumo"}</small>
-    </label>`;
+    const inputs = departments.map((department) => {
+      const billing = data.billing.find((row) => row.clientId === selected.id && row.year === year && row.month === month && row.sectorId === department.id);
+      const slice = report.byDepartment.find((item) => item.sectorId === department.id);
+      return `<label>${escapeHtml(department.name)}
+          <input name="m${month}:${escapeHtml(department.id)}" inputmode="decimal" value="${billing ? escapeHtml(billing.amount) : ""}" placeholder="0" aria-label="Facturación de ${escapeHtml(department.name)} en ${MONTHS[index]} ${year}">
+          <small>${slice?.consumed ? `consumo ${formatARS(slice.consumed)}` : "sin consumo"}</small>
+        </label>`;
+    }).join("");
+    return `<section class="billing-month ${current ? "is-current" : ""}">
+        <h3>${escapeHtml(MONTHS[index])}</h3>
+        <div class="billing-fields">${inputs}</div>
+        <p>Total facturado ${report.hasBilling ? formatARS(report.billed) : "—"} · consumo ${formatARS(report.consumed)}</p>
+      </section>`;
   }).join("") : "";
   return `<header class="page-head">
       <div>
         <p class="eyebrow">Configuración</p>
         <h1>Clientes</h1>
-        <p class="lede">La facturación mensual se carga aparte del consumo, para compararlas en el tablero.</p>
+        <p class="lede">La facturación del mes se carga por departamento. El total del cliente es la suma de Laboral, Impuestos, Sociedades y Auditoría.</p>
       </div>
     </header>
     <div class="split">
@@ -830,11 +901,15 @@ function renderClientes(data, session, route) {
           </label>
           ${selected.entriesSafe ? "" : `<button class="btn danger tiny" type="button" data-action="delete-client" data-id="${escapeHtml(selected.id)}">Eliminar</button>`}
         </div>
-        <h3>Facturación ${year}</h3>
-        <div class="month-grid">${months}</div>
+        <h3>Facturación ${year} por departamento</h3>
+        <div class="billing-year">${months}</div>
         <div class="form-actions"><button class="btn" type="submit">Guardar facturación</button></div>
       </form>` : ""}
     </div>`;
+}
+
+function departmentsOf(data) {
+  return [...data.sectors].filter((sector) => sector.department).sort((a, b) => a.order - b.order);
 }
 
 function renderTareas(data) {
@@ -844,8 +919,8 @@ function renderTareas(data) {
     return `<article class="panel">
       <header class="panel-title">
         <h2>${escapeHtml(sector.name)}</h2>
-        ${sector.system ? "" : `<button type="button" data-action="delete-sector" data-id="${escapeHtml(sector.id)}">Eliminar sector</button>`}
       </header>
+      ${sector.department ? `<p class="lede">Departamento fijo. La facturación mensual del cliente se carga acá, aparte de los otros tres.</p>` : ""}
       ${sector.system ? `<p class="lede">Estos códigos no entran en el control general. No facturable no lleva cliente. Trabajos especiales y reintegros se imputan al cliente pero se facturan aparte.</p>` : ""}
       <ul class="task-list">
         ${tasks.map((task) => `<li>
@@ -855,38 +930,31 @@ function renderTareas(data) {
       </ul>
     </article>`;
   }).join("");
-  const sectorOptions = sectors.filter((sector) => !sector.system).map((sector) => `<option value="${escapeHtml(sector.id)}">${escapeHtml(sector.name)}</option>`).join("");
+  const sectorOptions = departmentsOf(data).map((sector) => `<option value="${escapeHtml(sector.id)}">${escapeHtml(sector.name)}</option>`).join("");
   return `<header class="page-head">
       <div>
         <p class="eyebrow">Configuración</p>
-        <h1>Sectores y tareas</h1>
-        <p class="lede">Las horas se imputan a una tarea del sector. Los códigos especiales están siempre disponibles.</p>
+        <h1>Departamentos y tareas</h1>
+        <p class="lede">Los departamentos son cuatro: Laboral, Impuestos, Sociedades y Auditoría. Las tareas facturables se agrupan en uno de ellos.</p>
       </div>
     </header>
     <div class="task-layout">${cards}</div>
-    <div class="split">
-      <form class="panel stack-form" data-form="sector">
-        <h2>Nuevo sector</h2>
-        <label>Nombre <input name="name" required placeholder="Por ejemplo, Auditoría"></label>
-        <button class="btn" type="submit">Agregar sector</button>
-      </form>
-      <form class="panel stack-form" data-form="task">
-        <h2>Nueva tarea</h2>
-        <label>Nombre <input name="name" required></label>
-        <label>Tipo
-          <select name="kind">
-            <option value="normal">Facturable</option>
-            <option value="no_facturable">No facturable</option>
-            <option value="trabajos_especiales">Trabajos especiales</option>
-            <option value="reintegros">Reintegros</option>
-          </select>
-        </label>
-        <label>Sector, si es facturable
-          <select name="sectorId">${sectorOptions}</select>
-        </label>
-        <button class="btn" type="submit">Agregar tarea</button>
-      </form>
-    </div>`;
+    <form class="panel stack-form" data-form="task">
+      <h2>Nueva tarea</h2>
+      <label>Nombre <input name="name" required></label>
+      <label>Tipo
+        <select name="kind">
+          <option value="normal">Facturable</option>
+          <option value="no_facturable">No facturable</option>
+          <option value="trabajos_especiales">Trabajos especiales</option>
+          <option value="reintegros">Reintegros</option>
+        </select>
+      </label>
+      <label>Departamento, si es facturable
+        <select name="sectorId">${sectorOptions}</select>
+      </label>
+      <button class="btn" type="submit">Agregar tarea</button>
+    </form>`;
 }
 
 function renderDatos(data, session) {
@@ -1026,19 +1094,36 @@ function dashboardCsv() {
   const data = store.getState();
   const session = store.getSession();
   const board = buildDashboard(data, session.year, session.month);
-  const rows = [["Cliente", "CUIT", "Facturado", "Consumido", "Diferencia", "Porcentaje", "Estado", "Trabajos especiales", "Reintegros"]];
+  const rows = [["Cliente", "CUIT", "Departamento", "Facturado", "Consumido", "Diferencia", "Porcentaje", "Estado", "Horas", "Trabajos especiales", "Reintegros"]];
   for (const report of board.rows) {
     rows.push([
       report.client.name,
       report.client.cuit,
+      "Total",
       report.hasBilling ? csvMoney(report.billed) : "",
       csvMoney(report.consumed),
       report.hasBilling ? csvMoney(report.difference) : "",
       report.pct == null ? "" : csvMoney(report.pct),
       report.statusLabel,
+      csvHours(report.controlMinutes),
       csvMoney(report.excluded.trabajos_especiales.amount),
       csvMoney(report.excluded.reintegros.amount),
     ]);
+    for (const department of report.byDepartment) {
+      rows.push([
+        report.client.name,
+        report.client.cuit,
+        department.name,
+        department.hasBilling ? csvMoney(department.billed) : "",
+        csvMoney(department.consumed),
+        department.difference == null ? "" : csvMoney(department.difference),
+        department.pct == null ? "" : csvMoney(department.pct),
+        department.statusLabel,
+        csvHours(department.minutes),
+        "",
+        "",
+      ]);
+    }
   }
   download(`tablero-${monthValue(session.year, session.month)}.csv`, toCsv(rows), "text/csv;charset=utf-8");
 }
@@ -1047,10 +1132,63 @@ function reportCsv(clientId) {
   const data = store.getState();
   const session = store.getSession();
   const report = buildClientReport(data, clientId, session.year, session.month);
-  const rows = [["Sección", "Fecha", "Persona", "Categoría", "Valor hora", "Tarea", "Horas", "Importe", "Notas"]];
+  const rows = [["Sección", "Departamento", "Fecha", "Persona", "Categoría", "Valor hora", "Tarea", "Horas", "Importe", "Facturado", "Diferencia", "Porcentaje", "Estado", "Notas"]];
+  for (const department of report.byDepartment) {
+    rows.push([
+      "Por departamento",
+      department.name,
+      "",
+      "",
+      "",
+      "",
+      "",
+      csvHours(department.minutes),
+      csvMoney(department.consumed),
+      department.hasBilling ? csvMoney(department.billed) : "",
+      department.difference == null ? "" : csvMoney(department.difference),
+      department.pct == null ? "" : csvMoney(department.pct),
+      department.statusLabel,
+      "",
+    ]);
+    for (const group of department.byCategory) {
+      rows.push([
+        "Categoría dentro del departamento",
+        department.name,
+        "",
+        group.people.map((person) => person.name).join(", "),
+        group.name,
+        csvMoney(group.rate),
+        "",
+        csvHours(group.minutes),
+        csvMoney(group.amount),
+        "",
+        "",
+        "",
+        "",
+        `${formatHours(group.minutes)} × ${formatARS(group.rate)}`,
+      ]);
+    }
+  }
+  rows.push([
+    "Total",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    csvHours(report.controlMinutes),
+    csvMoney(report.consumed),
+    report.hasBilling ? csvMoney(report.billed) : "",
+    report.difference == null ? "" : csvMoney(report.difference),
+    report.pct == null ? "" : csvMoney(report.pct),
+    report.statusLabel,
+    "",
+  ]);
   for (const group of report.byCategory) {
     rows.push([
       "Consumo por categoría",
+      "",
       "",
       group.people.map((person) => person.name).join(", "),
       group.name,
@@ -1058,6 +1196,10 @@ function reportCsv(clientId) {
       "",
       csvHours(group.minutes),
       csvMoney(group.amount),
+      "",
+      "",
+      "",
+      "",
       `${formatHours(group.minutes)} × ${formatARS(group.rate)}`,
     ]);
   }
@@ -1072,6 +1214,7 @@ function pushDetail(rows, section, detail) {
   for (const row of detail) {
     rows.push([
       section,
+      row.sectorName || "",
       row.date,
       row.personName,
       row.categoryName,
@@ -1079,6 +1222,10 @@ function pushDetail(rows, section, detail) {
       row.taskName,
       csvHours(row.minutes),
       csvMoney(row.amount),
+      "",
+      "",
+      "",
+      "",
       row.notes || "",
     ]);
   }
@@ -1225,6 +1372,12 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
+  if (action === "toggle-depts") {
+    const id = button.dataset.id;
+    ui.openDepts[id] = !ui.openDepts[id];
+    render();
+    return;
+  }
   if (action === "delete-sector" || action === "delete-task") {
     try {
       if (action === "delete-sector") store.deleteSector(button.dataset.id);
@@ -1269,6 +1422,7 @@ document.addEventListener("click", async (event) => {
     ui.personDraft = null;
     ui.clientId = null;
     ui.billingYear = null;
+    ui.openDepts = {};
     ui.pageError = "";
     ui.entryError = "";
     toast("Volviste a los datos de ejemplo.");
@@ -1333,13 +1487,16 @@ document.addEventListener("change", (event) => {
       try {
         const parsed = JSON.parse(String(reader.result));
         const hadPersonalRate = Array.isArray(parsed?.people) && parsed.people.some((person) => person && ("rate" in person || "valorHora" in person || "hourlyRate" in person));
+        const legacyBilling = Array.isArray(parsed?.billing) && parsed.billing.some((row) => row && Number(row.amount) > 0 && !row.sectorId);
         store.importData(parsed);
         ui.draft = null;
         ui.personDraft = null;
+        ui.openDepts = {};
         ui.pageError = "";
-        toast(hadPersonalRate
-          ? "Datos importados. Se ignoró el valor hora que venía en las personas: la tarifa es de la categoría."
-          : "Datos importados.");
+        const notes = [];
+        if (hadPersonalRate) notes.push("Se ignoró el valor hora que venía en las personas: la tarifa es de la categoría.");
+        if (legacyBilling) notes.push("La facturación sin departamento se repartió en partes iguales entre los cuatro. El resto quedó en Auditoría.");
+        toast(notes.length ? `Datos importados. ${notes.join(" ")}` : "Datos importados.");
         render();
       } catch (error) {
         showError(error);
@@ -1470,18 +1627,23 @@ function submitBilling(form) {
   const clientId = form.dataset.client;
   const data = new FormData(form);
   const year = ui.billingYear || store.getSession().year;
-  const amounts = [];
+  const departments = departmentsOf(store.getState());
+  const months = [];
   for (let month = 1; month <= 12; month += 1) {
-    const raw = String(data.get(`m${month}`) ?? "").trim();
-    if (!raw) {
-      amounts.push(null);
-      continue;
+    const amounts = {};
+    for (const department of departments) {
+      const raw = String(data.get(`m${month}:${department.id}`) ?? "").trim();
+      if (!raw) {
+        amounts[department.id] = null;
+        continue;
+      }
+      const amount = parseMoney(raw);
+      if (!Number.isFinite(amount) || amount < 0) {
+        throw new Error(`La facturación de ${department.name} en ${monthName(month)} no es válida.`);
+      }
+      amounts[department.id] = amount;
     }
-    const amount = parseMoney(raw);
-    if (!Number.isFinite(amount) || amount < 0) {
-      throw new Error(`La facturación de ${monthName(month)} no es válida.`);
-    }
-    amounts.push(amount);
+    months.push(amounts);
   }
   store.saveClient({
     id: clientId,
@@ -1489,7 +1651,7 @@ function submitBilling(form) {
     cuit: data.get("cuit"),
     active: data.get("active") === "on",
   });
-  amounts.forEach((amount, index) => store.setBilling(clientId, year, index + 1, amount));
+  months.forEach((amounts, index) => store.setDepartmentBilling(clientId, year, index + 1, amounts));
   ui.pageError = "";
   toast("Facturación guardada.");
   render();
